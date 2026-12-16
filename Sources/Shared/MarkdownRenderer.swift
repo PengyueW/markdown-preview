@@ -857,8 +857,14 @@ final class InlineParser {
         return url.replacingOccurrences(of: " ", with: "%20")
     }
 
+    /// Reduces rendered inline HTML to plain text. The `escapeHTML` entities are decoded again
+    /// because callers re-escape the result for use in an attribute (otherwise `&` becomes `&amp;amp;`).
     private func stripTags(_ html: String) -> String {
         html.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
+            .replacingOccurrences(of: "&lt;", with: "<")
+            .replacingOccurrences(of: "&gt;", with: ">")
+            .replacingOccurrences(of: "&quot;", with: "\"")
+            .replacingOccurrences(of: "&amp;", with: "&")
     }
 }
 
