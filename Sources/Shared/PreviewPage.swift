@@ -115,6 +115,10 @@ enum PreviewPage {
     img { max-width: 100%; }
     del { color: var(--muted); }
     mark { background: var(--mark); color: inherit; }
+    math { font-size: 1.1em; }
+    .math-block { margin: 0 0 1em; overflow-x: auto; overflow-y: hidden; text-align: center; }
+    .math-block math[display="block"] { margin: 0.2em 0; }
+    mtd { padding: 0.2em 0.35em; }
     kbd {
       font: 11px ui-monospace, Menlo, monospace; padding: 2px 5px; border: 1px solid var(--border);
       border-bottom-width: 2px; border-radius: 5px; background: var(--pre-bg);

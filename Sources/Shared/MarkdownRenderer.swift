@@ -82,6 +82,7 @@ indirect enum Block {
     case table(header: [String], alignments: [TableAlignment], rows: [[String]])
     case rule
     case html(String)
+    case math(String)   // display math (LaTeX source)
 }
 
 struct ListItem {
@@ -111,6 +112,10 @@ struct BlockParser {
             let line = lines[i]
             if isBlank(line) { i += 1; continue }
 
+            if let tex = parseMathBlock(lines, &i) {
+                blocks.append(.math(tex))
+                continue
+            }
             if let m = Self.fenceRx.match(line) {
                 blocks.append(parseFence(lines, &i, indent: m[1]!.count, fence: m[2]!, info: m[3]!))
                 continue
@@ -151,6 +156,39 @@ struct BlockParser {
         }
         return blocks
     }
+
+    // MARK: Math
+
+    /// Display math: `$$ … $$`, `\[ … \]`, or a bare `\begin{equation|align|…}` environment.
+    /// Returns nil (consuming nothing) when the block is not closed or has trailing text.
+    private func parseMathBlock(_ lines: [String], _ i: inout Int) -> String? {
+        let first = lines[i].trimmingCharacters(in: .whitespaces)
+        var open = "", close = ""
+        if first.hasPrefix("$$") { open = "$$"; close = "$$" }
+        else if first.hasPrefix("\\[") { open = "\\["; close = "\\]" }
+        else if let m = Self.beginEnvRx.match(first), LaTeX.blockEnvironments.contains(m[1]!.replacingOccurrences(of: "*", with: "")) {
+            open = ""; close = "\\end{\(m[1]!)}"
+        } else { return nil }
+
+        var body: [String] = []
+        var j = i
+        var text = open.isEmpty ? first : String(first.dropFirst(open.count))
+        while true {
+            if let r = text.range(of: close) {
+                guard text[r.upperBound...].trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
+                body.append(String(text[..<r.lowerBound]) + (open.isEmpty ? close : ""))
+                break
+            }
+            body.append(text)
+            j += 1
+            guard j < lines.count else { return nil }
+            text = lines[j]
+        }
+        i = j + 1
+        return body.joined(separator: "\n")
+    }
+
+    static let beginEnvRx = Rx(#"^\\begin\{([A-Za-z]+\*?)\}"#)
 
     // MARK: Leaf blocks
 
@@ -200,6 +238,7 @@ struct BlockParser {
     }
 
     private func interruptsParagraph(_ line: String) -> Bool {
+        if line.trimmingLeadingWhitespace().hasPrefix("$$") || line.trimmingLeadingWhitespace().hasPrefix("\\[") { return true }
         if Self.atxRx.test(line) || Self.fenceRx.test(line) || Self.ruleRx.test(line) || Self.quoteRx.test(line) || Self.htmlBlockRx.test(line) {
             return true
         }
@@ -405,7 +444,12 @@ struct HTMLWriter {
             return "<h\(level) id=\"\(escapeHTML(id))\">\(inline.render(text))</h\(level)>"
         case .paragraph(let text):
             return tight ? inline.render(text) : "<p>\(inline.render(text))</p>"
+        case .math(let tex):
+            return "<div class=\"math-block\">\(LaTeX.mathML(tex, display: true))</div>"
         case .code(let language, let text):
+            if let language, ["math", "latex", "tex"].contains(language.lowercased()) {
+                return "<div class=\"math-block\">\(LaTeX.mathML(text, display: true))</div>"
+            }
             let cls = language.map { " class=\"language-\(escapeHTML($0))\"" } ?? ""
             return "<pre><code\(cls)>\(escapeHTML(text))\n</code></pre>"
         case .quote(let blocks):
@@ -527,6 +571,11 @@ final class InlineParser {
             case "\\":
                 if i + 1 < chars.count {
                     let next = chars[i + 1]
+                    if next == "(" || next == "[", let (html, end) = mathSpan(chars, from: i + 2, open: i, closer: next == "(" ? ["\\", ")"] : ["\\", "]"], display: next == "[") {
+                        buffer += html
+                        i = end
+                        continue
+                    }
                     if next == "\n" {
                         buffer += "<br>\n"
                         i += 2
@@ -553,6 +602,16 @@ final class InlineParser {
                 } else {
                     buffer += String(repeating: "`", count: run)
                     i += run
+                }
+
+            case "$":
+                let display = i + 1 < chars.count && chars[i + 1] == "$"
+                if let (html, end) = mathSpan(chars, from: i + (display ? 2 : 1), open: i, closer: display ? ["$", "$"] : ["$"], display: display) {
+                    buffer += html
+                    i = end
+                } else {
+                    buffer += display ? "$$" : "$"
+                    i += display ? 2 : 1
                 }
 
             case "*", "_", "~":
@@ -657,6 +716,30 @@ final class InlineParser {
         flush()
         processEmphasis(nodes)
         return nodes.map(\.html).joined()
+    }
+
+    // MARK: Math
+
+    /// Inline/display math starting after its opener. Returns the MathML and the index after the closer.
+    /// `$…$` follows the usual pandoc rules so prices like "$5 and $10" stay text.
+    private func mathSpan(_ chars: [Character], from start: Int, open: Int, closer: [Character], display: Bool) -> (String, Int)? {
+        guard start < chars.count else { return nil }
+        let single = closer == ["$"]
+        if single, chars[start].isWhitespace { return nil }
+        var j = start
+        while j + closer.count <= chars.count {
+            if chars[j] == "\\", closer[0] != "\\" || chars[j + 1 < chars.count ? j + 1 : j] != closer[1] { j += 2; continue }
+            if Array(chars[j..<(j + closer.count)]) == closer, j > start {
+                let afterIsDigit = single && j + 1 < chars.count && chars[j + 1].isNumber
+                if !(single && (chars[j - 1].isWhitespace || afterIsDigit)) {
+                    let tex = String(chars[start..<j])
+                    if tex.allSatisfy(\.isWhitespace) { return nil }
+                    return (LaTeX.mathML(tex, display: display), j + closer.count)
+                }
+            }
+            j += 1
+        }
+        return nil
     }
 
     // MARK: Emphasis (CommonMark delimiter algorithm, simplified)
