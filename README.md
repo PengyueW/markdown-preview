@@ -67,3 +67,13 @@ Scripts            app icon generator
 
 `build.sh` produces a universal (arm64 + x86_64) app signed ad-hoc. To sign with a specific
 identity, run `SIGN_ID="Your Identity" ./build.sh`.
+
+## License
+
+Copyright © 2026 Pengyue Wang.
+
+Markdown Peek is licensed under the
+[PolyForm Noncommercial License 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0):
+see [`LICENSE`](LICENSE). You may use, change and share it for **noncommercial**
+purposes. Anyone who receives a copy from you must also get the license terms and
+the `Required Notice` line.
